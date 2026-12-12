@@ -837,7 +837,9 @@ void Engine::run_heavy_job(std::function<void()> job) {
     // このあと重い処理を行うのでスレッドの起動が遅延する可能性があるから、先にスレッドを生成して、そのスレッドが起動したことを
     // 確認してから処理を行う。
 
+#if !defined(YO_SINGLE_THREAD)
     KeepAliveThread keep_alive;
+#endif
 
     // --- Keep Alive的な処理ここまで ---
 

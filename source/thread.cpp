@@ -48,13 +48,24 @@ Thread::Thread(Search::SharedState&                   sharedState,
     idxInNuma(numaN),
     totalNuma(totalNumaCount),
     stdThread(
-      create_native_thread(NativeThreadOptions{}.setLargeStack(true), &Thread::idle_loop, this)) {
+#if defined(YO_SINGLE_THREAD)
+      // 1スレッド版(SharedArrayBufferなしのWASM): ネイティブスレッドを作らず、
+      // ジョブは呼び出し元で同期的に実行する。
+      NativeThread()
+#else
+      create_native_thread(NativeThreadOptions{}.setLargeStack(true), &Thread::idle_loop, this)
+#endif
+    ) {
 
+#if defined(YO_SINGLE_THREAD)
+    searching = false;
+#else
     if (!stdThread.joinable())
     {
         std::cerr << "Failed to create search thread\n";
         std::exit(EXIT_FAILURE);
     }
+#endif
 
 #if !STOCKFISH
 #if defined(__EMSCRIPTEN__)
@@ -107,10 +118,12 @@ Thread::~Thread() {
     // 探索またはカスタムジョブが未完了の間はスレッドオブジェクトを解体しない。
     assert(!searching);
 
+#if !defined(YO_SINGLE_THREAD)
     // 待機状態なので、exitフラグをセットしてスレッドを起こせば終了する。
     exit = true;
     start_searching();
     stdThread.join();
+#endif
 }
 
 // Wakes up the thread that will start the search
@@ -133,6 +146,9 @@ void Thread::clear_worker() {
 // 条件変数でブロックし、探索またはカスタムジョブの完了を待つ。
 
 void Thread::wait_for_search_finished() {
+#if defined(YO_SINGLE_THREAD)
+    return;
+#endif
 
     std::unique_lock<std::mutex> lk(mutex);
     cv.wait(lk, [&] { return !searching; });
@@ -142,6 +158,12 @@ void Thread::wait_for_search_finished() {
 // スレッド内で関数を実行します
 
 void Thread::run_custom_job(std::function<void()> f) {
+#if defined(YO_SINGLE_THREAD)
+    searching = true;
+    f();
+    searching = false;
+    return;
+#endif
     {
         std::unique_lock<std::mutex> lk(mutex);
         cv.wait(lk, [&] { return !searching; });
@@ -225,7 +247,12 @@ void ThreadPool::set(const NumaConfig&                           numaConfig,
         boundThreadToNumaNode.clear();
     }
 
+#if defined(YO_SINGLE_THREAD)
+    // 1スレッド版では補助スレッドを同期実行できない(停止されずに走り続ける)ため、常に1。
+    const usize requested = 1;
+#else
     const usize requested = sharedState.options["Threads"];
+#endif
 
     if (requested > 0)  // create new thread(s)
     {

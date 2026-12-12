@@ -23,7 +23,7 @@
 
   Module["terminate"] = function () {
     quit = true;
-    PThread.terminateAllThreads();
+    if (typeof PThread !== "undefined") PThread.terminateAllThreads();
   };
 
   // Command queue

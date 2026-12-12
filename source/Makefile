@@ -255,16 +255,26 @@ else
 		CPPFLAGS += -DUSE_SSE42 -msse4.2
 		# Stockfish同様、WASMではRelaxedAtomicの軽量経路を使う。
 		# ただしポインター幅より大きな型などは、RelaxedAtomic側の判定でatomicを維持する。
-		CPPFLAGS += -pthread -DUSE_SLOPPY_ATOMICS
+		ifeq ($(WASM_SINGLE),1)
+			# 1スレッド版: SharedArrayBuffer(=cross-origin isolation)を必要としない
+			CPPFLAGS += -DYO_SINGLE_THREAD -DUSE_SLOPPY_ATOMICS
+		else
+			CPPFLAGS += -pthread -DUSE_SLOPPY_ATOMICS
+		endif
 		CPPFLAGS += -s STRICT=1
 		LDFLAGS += --pre-js wasm_pre.js
 		# LDFLAGS += --preload-file eval/nn.bin
 		LDFLAGS += -s MODULARIZE=1 -s EXPORT_NAME="$(EM_EXPORT_NAME)" -s ENVIRONMENT=web,worker,node
-		LDFLAGS += -s PTHREAD_POOL_SIZE=32
+		ifneq ($(WASM_SINGLE),1)
+			LDFLAGS += -s PTHREAD_POOL_SIZE=32
+		else
+			# STRICTでも Module.print(出力の受け取り)と locateFile(wasmの置き場所)を使えるようにする
+			LDFLAGS += -s "INCOMING_MODULE_JS_API=['print','printErr','locateFile','postRun']"
+		endif
 		# -s PTHREAD_POOL_SIZE_STRICT=32
 		LDFLAGS += -s FILESYSTEM=1 -s EXIT_RUNTIME=0 -s "EXPORTED_RUNTIME_METHODS=['FS','ccall']"
 		LDFLAGS += -s ALLOW_MEMORY_GROWTH=1 -s INITIAL_MEMORY=$(EM_INITIAL_MEMORY_SIZE) -s MAXIMUM_MEMORY=4294967296
-		LDFLAGS += -s STACK_SIZE=67108864
+		LDFLAGS += -s STACK_SIZE=$(if $(filter 1,$(WASM_SINGLE)),16777216,67108864)
 		# LDFLAGS += -s PROXY_TO_PTHREAD
 		# LDFLAGS += -s ALLOW_UNIMPLEMENTED_SYSCALLS
 		# LDFLAGS += -s ASSERTIONS
